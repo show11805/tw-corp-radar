@@ -162,6 +162,55 @@ class TestCorpRadarEngine(unittest.TestCase):
         self.assertIn("★ 2330 台積電", md2)
         self.assertIn("追蹤命中 2 筆", push2)
 
+    def test_prev_board_merge_and_rewatch(self):
+        radar = {"news_date": "20261206", "insider_date": "20261204", "day_titles": [], "counts": {}}
+        prev_ev = [
+            {"序號": "2026-12-03-001", "日期": "2026-12-03", "時間": "18:00", "代號": "2330", "公司": "台積電", "追蹤": "是", "資本事件": "否", "類別": "法說會", "主旨": "舊事件"}
+        ]
+        prev_cats = [{"日期": "2026-12-03", "類別": "法說會", "則數": 1}]
+        prev_ins = [{"序號": "2026-12-03-1", "日期": "2026-12-03", "代號": "2330", "公司": "台積電", "追蹤": "是", "身分": "董事", "姓名": "測試", "方式": "B級", "股數": 1000}]
+        new_ev = [
+            {"序號": "2026-12-06-001", "日期": "2026-12-06", "時間": "12:00", "代號": "2881", "公司": "富邦金", "追蹤": "否", "資本事件": "否", "類別": "董監與經理人", "主旨": "董事會公告"}
+        ]
+        new_cats = [{"日期": "2026-12-06", "類別": "董監與經理人", "則數": 1}]
+        new_ins = [{"序號": "2026-12-04-1", "日期": "2026-12-04", "代號": "2344", "公司": "華邦電", "追蹤": "否", "身分": "董事本人", "姓名": "測試", "方式": "A級", "股數": 30000000}]
+        ev_out, cats_out, ins_out = apply_watchlist.apply_watchlist_to_boards(
+            radar, new_ev, new_cats, new_ins, {},
+            prev_events=prev_ev, prev_cats=prev_cats, prev_insider=prev_ins,
+        )
+        self.assertEqual({r["日期"] for r in ev_out}, {"2026-12-03", "2026-12-06"})
+        self.assertEqual({r["日期"] for r in cats_out}, {"2026-12-03", "2026-12-06"})
+        self.assertEqual({r["日期"] for r in ins_out}, {"2026-12-03", "2026-12-04"})
+        # 空白名單下歷史舊列追蹤標記必須全數更新為「否」
+        self.assertTrue(all(r["追蹤"] == "否" for r in ev_out))
+        self.assertTrue(all(r["追蹤"] == "否" for r in ins_out))
+
+    def test_fallback_events_when_no_high_signal(self):
+        from unittest import mock
+
+        sample_news = [
+            {"出表日期": "1151206", "發言日期": "1151206", "發言時間": "120000", "公司代號": "2881", "公司名稱": "富邦金", "主旨 ": "公告本公司董事會決議事宜", "說明": "說明內容", "符合條款": "第51款", "事實發生日": "1151206"},
+            {"出表日期": "1151206", "發言日期": "1151206", "發言時間": "110000", "公司代號": "2317", "公司名稱": "鴻海", "主旨 ": "代子公司公告取得理財型基金", "說明": "取得或處分有價證券", "符合條款": "第20款", "事實發生日": "1151206"},
+        ]
+
+        def fake_fetch(url, timeout=45, tries=3):
+            if "t187ap04_L" in url:
+                return sample_news
+            return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(radar_engine, "fetch_json", side_effect=fake_fetch), \
+                 mock.patch.object(radar_engine, "update_vol20_cache", return_value={}), \
+                 mock.patch.object(radar_engine, "update_pledge_cache", return_value={"ym": None, "by_code": {}, "high_pledge_top": [], "insider_add_top": []}), \
+                 mock.patch.object(radar_engine, "fetch_public_badges", return_value=(set(), set())):
+                res = radar_engine.run_pipeline(tmp, skip_pledge=True)
+            self.assertEqual(res["news_date"], "20261206")
+            with open(os.path.join(tmp, "board", "events.json"), "r", encoding="utf-8") as f:
+                ev = json.load(f)
+            self.assertEqual(len(ev), 2)
+            self.assertEqual(ev[0]["日期"], "2026-12-06")
+            self.assertEqual(ev[0]["資本事件"], "否")
+
     def test_security_and_blank_watchlist_template(self):
         # 1) 驗證隨附範本 watchlist.csv 嚴格維持空白（只有標題列）
         tpl_path = os.path.join(ROOT_DIR, "claude_setup", "watchlist.csv")
