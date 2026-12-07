@@ -7,9 +7,9 @@
    - `https://raw.githubusercontent.com/show11805/tw-corp-radar/main/data/board/insider.json`
    （如遇環境連線異常或檔尚未更新，以實際抓到之最新 `news_date` 為準並在摘要註明。）
 
-2. 使用本私人專案目錄的 `apply_watchlist.py` 與私人 `watchlist.csv`（目前可能為空白，僅標題列亦屬正常）：
-   - 產出私人版 `events.json`、`cats.json`、`insider.json`
-   - 產出精簡日報 `摘要_<news_date>.md` 並存為本專案對話成果（勿寫入舊選股專案）。
+2. 先讀取私人儀表板（`<你的私人_BOARD_ARTIFACT_URL>`）目前 `datasets`（`events`、`cats`、`insider`）現有 3 份 JSON 暫存至 `prev_board/`（供保留歷史 30 日視窗）；接著執行本私人專案目錄的 `apply_watchlist.py --watchlist watchlist.csv --prev-board-dir prev_board --out-dir private_out`：
+   - 自動完成 30 日去重滾動合併、全部紀錄依私人 `watchlist.csv` 重標「追蹤：是/否」，產出私人版 `events.json`、`cats.json`、`insider.json`
+   - 產出精簡日報 `私人摘要_<news_date>.md` 並存為本專案對話成果（勿寫入舊選股專案）。
 
 3. 增量更新私人儀表板 Artifact（`<你的私人_BOARD_ARTIFACT_URL>`）的 `datasets`：
    - 依序呼叫 `Artifact` publish 上傳三份 JSON（`events`、`cats`、`insider`）取得新 blob URL

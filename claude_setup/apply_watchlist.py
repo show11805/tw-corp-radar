@@ -94,14 +94,36 @@ def _format_tags(item: dict[str, Any]) -> str:
     return f"[{'·'.join(tags)}] " if tags else ""
 
 
+def merge_board_rows(
+    prev_rows: list[dict[str, Any]],
+    new_rows: list[dict[str, Any]],
+    keep_days: int = 30,
+) -> list[dict[str, Any]]:
+    """將公開看板最新日期列合併回既有 30 日歷史，依「日期」去重覆寫後保留最近 keep_days 天。"""
+    if not prev_rows:
+        return list(new_rows)
+    new_dates = {str(r.get("日期") or "") for r in new_rows if r.get("日期")}
+    merged = [dict(r) for r in prev_rows if str(r.get("日期") or "") not in new_dates] + [dict(r) for r in new_rows]
+    days = sorted({str(r.get("日期") or "") for r in merged if r.get("日期")}, reverse=True)[:keep_days]
+    day_set = set(days)
+    return [r for r in merged if str(r.get("日期") or "") in day_set]
+
+
 def apply_watchlist_to_boards(
     radar: dict[str, Any],
     events: list[dict[str, Any]],
     cats: list[dict[str, Any]],
     insider: list[dict[str, Any]],
     watchlist: dict[str, str],
+    prev_events: list[dict[str, Any]] | None = None,
+    prev_cats: list[dict[str, Any]] | None = None,
+    prev_insider: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """將私人追蹤名單套用至 30 日看板資料並補齊追蹤股一般重訊。"""
+    """合併歷史看板（若有）與最新公開看板資料，套用私人追蹤名單並補齊追蹤股一般重訊。"""
+    events = merge_board_rows(prev_events or [], events)
+    cats = merge_board_rows(prev_cats or [], cats)
+    insider = merge_board_rows(prev_insider or [], insider)
+
     news_date = str(radar.get("news_date") or "")
     d_iso = f"{news_date[:4]}-{news_date[4:6]}-{news_date[6:]}" if len(news_date) == 8 else ""
 
@@ -156,7 +178,8 @@ def apply_watchlist_to_boards(
         ins_out.append(new_row)
     ins_out.sort(key=lambda r: (r.get("日期", ""), 1 if r.get("追蹤") == "是" else 0, r.get("股數") or 0), reverse=True)
 
-    return ev_out, list(cats), ins_out
+    cats_out = sorted(list(cats), key=lambda r: (r.get("日期", ""), r.get("則數") or 0), reverse=True)
+    return ev_out, cats_out, ins_out
 
 
 def render_private_report(radar: dict[str, Any], watchlist: dict[str, str]) -> tuple[str, str]:
@@ -262,6 +285,7 @@ def main() -> None:
     ap.add_argument("--radar-json", default=f"{DEFAULT_RAW_BASE}/radar_latest.json")
     ap.add_argument("--board-base", default=f"{DEFAULT_RAW_BASE}/board")
     ap.add_argument("--watchlist", default="watchlist.csv")
+    ap.add_argument("--prev-board-dir", default="", help="選填：既有 BOARD 舊檔資料夾（含 events.json/cats.json/insider.json）供 30 日去重合併")
     ap.add_argument("--out-dir", default="private_out")
     args = ap.parse_args()
 
@@ -272,9 +296,20 @@ def main() -> None:
     events = load_json_source(f"{base}{sep}events.json")
     cats = load_json_source(f"{base}{sep}cats.json")
     insider = load_json_source(f"{base}{sep}insider.json")
+    prev_events, prev_cats, prev_insider = [], [], []
+    if args.prev_board_dir and os.path.isdir(args.prev_board_dir):
+        for fn, target in (("events.json", prev_events), ("cats.json", prev_cats), ("insider.json", prev_insider)):
+            fp = os.path.join(args.prev_board_dir, fn)
+            if os.path.exists(fp):
+                loaded = load_json_source(fp)
+                if isinstance(loaded, list):
+                    target.extend(loaded)
     watchlist = load_watchlist(args.watchlist)
 
-    ev_out, cats_out, ins_out = apply_watchlist_to_boards(radar, events, cats, insider, watchlist)
+    ev_out, cats_out, ins_out = apply_watchlist_to_boards(
+        radar, events, cats, insider, watchlist,
+        prev_events=prev_events, prev_cats=prev_cats, prev_insider=prev_insider,
+    )
     for fn, obj in (("events.json", ev_out), ("cats.json", cats_out), ("insider.json", ins_out)):
         with open(os.path.join(args.out_dir, fn), "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False)
