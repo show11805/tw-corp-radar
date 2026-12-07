@@ -741,6 +741,26 @@ def run_pipeline(data_dir: str, skip_pledge: bool = False) -> dict[str, Any]:
                 "主旨": f"{prefix}{r['主旨']}",
             })
 
+    # 若當日有重大訊息但無高訊號／資本事件（例如假日或平淡日），補入一般非雜訊公告以免看板該日無明細斷檔
+    if not ev_today and news_rows:
+        fallback_pool = [r for r in sorted(news_rows, key=lambda x: x["發言時間"], reverse=True) if not r["雜訊過濾"]]
+        if not fallback_pool:
+            fallback_pool = sorted(news_rows, key=lambda x: x["發言時間"], reverse=True)
+        for r in fallback_pool[:15]:
+            ev_idx += 1
+            tm = r["發言時間"]
+            ev_today.append({
+                "序號": f"{d_iso}-{ev_idx:03d}",
+                "日期": d_iso,
+                "時間": f"{tm[:2]}:{tm[2:4]}",
+                "代號": r["代號"],
+                "公司": r["公司"],
+                "追蹤": "否",
+                "資本事件": "否",
+                "類別": r["事件類別"],
+                "主旨": r["主旨"],
+            })
+
     cat_cnt: dict[str, int] = {}
     for r in news_rows:
         cat_cnt[r["事件類別"]] = cat_cnt.get(r["事件類別"], 0) + 1
