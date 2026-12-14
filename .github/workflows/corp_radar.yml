@@ -39,7 +39,46 @@ jobs:
         run: python -B -m unittest discover -s tests -v
 
       - name: Run public corp radar engine
-        run: python -B radar_engine.py --data-dir data
+        shell: python
+        run: |
+          import sys,os,time,json,pathlib
+          sys.path.insert(0,os.getcwd())
+          import radar_engine as r
+          original=r.fetch_json
+          sources={url:k for k,url in r.SRC.items()}
+          today=r.dt.datetime.now(r.TAIPEI_TZ).strftime('%Y%m%d')
+          checks={}
+          def refresh(url,*args,**kwargs):
+              if url not in sources: return original(url,*args,**kwargs)
+              name=sources[url]
+              field='發言日期' if name.startswith('重大訊息') else '出表日期'
+              def latest(rows):
+                  dates=[r.ad_date(r.norm_row(x).get(field)) for x in rows if isinstance(x,dict)]
+                  return max((x for x in dates if x and x<=today),default='')
+              try:
+                  rows=original(url,*args,**kwargs)
+                  day=latest(rows)
+              except Exception:
+                  rows,day=None,''
+              retry=day!=today
+              if retry:
+                  try:
+                      alt=original(url+'?_='+str(time.time_ns()),timeout=20,tries=2)
+                      newer=latest(alt)
+                      if newer>day or rows is None: rows,day=alt,newer
+                  except Exception: pass
+              checks[name]=dict(last_observed=day or None,retried=retry,rows=len(rows or []))
+              if day!=today: print(f'::warning::{name} 最近可核實日期 {day or "未知"}，不得當作今日新增')
+              if rows is None: raise RuntimeError('source unavailable')
+              return rows
+          r.fetch_json=refresh
+          data=r.run_pipeline('data',skip_pledge=False)
+          data['source_dates']=checks
+          data['date_policy']='以各來源實際公告日期為準，無日期或非當日不得當作今日新增。'
+          for prefix,key in [('重大訊息','news_date'),('轉讓申報','insider_date')]:
+              if not any(v['last_observed'] for k,v in checks.items() if k.startswith(prefix) or (key=='insider_date' and k.startswith('未轉讓'))):
+                  data[key]=None
+          pathlib.Path('data/radar_latest.json').write_text(json.dumps(data,ensure_ascii=False))
 
       - name: Commit and push updated data
         run: |
