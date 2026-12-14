@@ -1,7 +1,12 @@
 name: TW Corp Radar Daily Pipeline
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/corp_radar.yml']
   schedule:
+    # 台北平日 18:00 晚報預抓，21:20 再抓完整申報
+    - cron: "0 10 * * 1-5"
     # 台北時間 週一至週五 21:20（盤後／晚間重訊與內部人申報完整出表後）
     - cron: "20 13 * * 1-5"
     # 台北時間 週一至週五 07:35（開盤前補抓隔夜重訊與修正清單）
