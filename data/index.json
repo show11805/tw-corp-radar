@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-17 18:30",
+ "updated": "2026-12-17 22:12",
  "files": [
   {
    "date": "20261216",
@@ -9,8 +9,8 @@
    "high_signal": 64,
    "capital": 37,
    "insider_transfers": 11,
-   "bytes": 460358,
-   "sha256": "eaab43211ab8a415"
+   "bytes": 460370,
+   "sha256": "76ab99f5117e62a7"
   },
   {
    "date": "20261215",
