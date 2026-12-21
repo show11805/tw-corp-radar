@@ -1,6 +1,17 @@
 {
- "updated": "2026-12-18 22:06",
+ "updated": "2026-12-21 08:07",
  "files": [
+  {
+   "date": "20261220",
+   "file": "data/news/news_20261220.csv",
+   "insider_file": "data/insider/insider_20261218.csv",
+   "rows": 13,
+   "high_signal": 5,
+   "capital": 1,
+   "insider_transfers": 21,
+   "bytes": 22644,
+   "sha256": "00b1f1057a3f56fa"
+  },
   {
    "date": "20261217",
    "file": "data/news/news_20261217.csv",
