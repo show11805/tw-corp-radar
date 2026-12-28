@@ -1,4 +1,5 @@
 name: TW Corp Radar Daily Pipeline
+run-name: ${{ inputs.cf_slot || github.workflow }}
 
 on:
   push:
@@ -12,6 +13,11 @@ on:
     # 台北時間 週一至週五 07:35（開盤前補抓隔夜重訊與修正清單）
     - cron: "35 23 * * 0-4"
   workflow_dispatch:
+    inputs:
+      cf_slot:
+        description: Cloudflare UTC slot (leave empty for manual runs)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -21,7 +27,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  clock_guard:
+    if: github.event_name == 'schedule'
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      covered: ${{ steps.check.outputs.covered }}
+    steps:
+      - id: check
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CRON: ${{ github.event.schedule }}
+        shell: python
+        run: |
+          import datetime as dt, json, os, subprocess
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path],timeout=25))
+          def matches(f,v):
+              return any(p=='*' or int(p.split('-')[0])<=v<=int(p.split('-')[-1]) for p in f.split(','))
+          def slot(t):
+              for m in range(1440):
+                  d=t-dt.timedelta(minutes=m)
+                  if all(matches(f,v) for f,v in zip(os.environ['CRON'].split(),[d.minute,d.hour,d.day,d.month,d.isoweekday()%7])):
+                      return d.strftime('CF %Y-%m-%dT%H:%MZ')
+          created=api('runs/'+os.environ['GITHUB_RUN_ID'])['created_at']
+          key=slot(dt.datetime.fromisoformat(created.replace('Z','+00:00')))
+          runs=api('workflows/corp_radar.yml/runs?event=workflow_dispatch&branch=main&per_page=50')['workflow_runs']
+          if key and any(r['display_title']==key and r['conclusion']=='success' for r in runs):
+              print('Primary succeeded:',key)
+              with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('covered=yes',file=f)
   update-radar:
+    needs: clock_guard
+    if: >-
+      !cancelled() && needs.clock_guard.outputs.covered != 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
