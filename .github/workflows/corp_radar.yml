@@ -55,7 +55,10 @@ jobs:
                       return d.strftime('CF %Y-%m-%dT%H:%MZ')
           created=api('runs/'+os.environ['GITHUB_RUN_ID'])['created_at']
           key=slot(dt.datetime.fromisoformat(created.replace('Z','+00:00')))
-          runs=api('workflows/corp_radar.yml/runs?event=workflow_dispatch&branch=main&per_page=50')['workflow_runs']
+          # Only successful dispatches since this UTC slot can cover the fallback.
+          if not key: raise SystemExit(0)
+          since=key[3:-1]+':00Z'
+          runs=api('workflows/corp_radar.yml/runs?event=workflow_dispatch&branch=main&status=success&exclude_pull_requests=true&per_page=50&created=%3E%3D'+since)['workflow_runs']
           if key and any(r['display_title']==key and r['conclusion']=='success' for r in runs):
               print('Primary succeeded:',key)
               with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('covered=yes',file=f)
